@@ -11,7 +11,7 @@ import { BaseImageProvider } from './base.js';
 
 const MODELS = {
   'gemini-flash': 'google/gemini-2.5-flash-image',
-  'gemini-pro': 'google/gemini-3-pro-image-preview',
+  'gemini-pro': 'google/gemini-3-pro-image',
   'flux-schnell': 'black-forest-labs/flux-schnell',
   'flux-pro': 'black-forest-labs/flux.2-pro',
   'flux-max': 'black-forest-labs/flux.2-max',
