@@ -70,6 +70,17 @@ async function withUsageFixture(run) {
   }
 }
 
+test('gemini-pro requests the production Gemini image model', async () => {
+  await withUsageFixture(async ({ response }) => {
+    const provider = new OpenRouterProvider({ apiKey: 'fixture-not-a-key', model: 'gemini-pro', usageFile: false });
+    provider.client.chat.completions.create = async (request) => {
+      assertEqual(request.model, 'google/gemini-3-pro-image');
+      return response;
+    };
+    await provider.generate('fixture');
+  });
+});
+
 test('OpenRouter records cost and tokens while returning unchanged image bytes', async () => {
   await withUsageFixture(async ({ provider, usageFile, rows, bytes, response, calls }) => {
     const image = await provider.generate('private prompt must not be logged');
