@@ -4,6 +4,7 @@
  * Command-line interface for AI image generation
  */
 
+import { DEFAULT_MODEL } from './providers/openrouter.js';
 import { program } from 'commander';
 import chalk from 'chalk';
 import ora from 'ora';
@@ -38,7 +39,7 @@ program
   .option('-c, --category <category>', 'Content category for style matching')
   .option('-o, --output <path>', 'Output file path', './output.webp')
   .option('-s, --style <system>', 'Style system to use', 'illustration')
-  .option('-m, --model <model>', 'AI model to use', 'gemini-flash')
+  .option('-m, --model <model>', 'AI model to use', DEFAULT_MODEL)
   .option('-w, --width <width>', 'Output width', '1200')
   .option('-h, --height <height>', 'Output height', '675')
   .option('-f, --format <format>', 'Output format (webp, jpeg, png)', 'webp')
@@ -76,7 +77,8 @@ program
             excerpt: options.excerpt,
             category: options.category,
           },
-          options.output
+          options.output,
+          refOptions
         );
       } else {
         spinner.fail('Either --title or --description is required');
@@ -100,7 +102,7 @@ program
   .requiredOption('-o, --output <dir>', 'Output directory for images')
   .option('-p, --pattern <glob>', 'File pattern to match', '*.mdx')
   .option('-s, --style <system>', 'Style system to use', 'illustration')
-  .option('-m, --model <model>', 'AI model to use', 'gemini-flash')
+  .option('-m, --model <model>', 'AI model to use', DEFAULT_MODEL)
   .option('--progress <file>', 'Progress tracking file')
   .option('--force', 'Force regenerate all images')
   .option('--rate-limit <ms>', 'Rate limit between requests', '2000')

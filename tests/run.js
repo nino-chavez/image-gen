@@ -4,6 +4,7 @@
  */
 
 import {
+  createGenerator,
   getStyleSystem,
   listStyleSystems,
   getStyleForCategory,
@@ -56,7 +57,7 @@ async function withUsageFixture(run) {
     usage: { cost: 0.1234, prompt_tokens: 11, completion_tokens: 22, total_tokens: 33 },
     choices: [{ message: { images: [{ image_url: { url: 'data:image/png;base64,' + bytes.toString('base64') } }] } }],
   };
-  const provider = new OpenRouterProvider({ apiKey: 'fixture-not-a-key', usageFile });
+  const provider = new OpenRouterProvider({ apiKey: 'fixture-not-a-key', usageFile, model: 'gemini-flash' });
   let calls = 0;
   provider.client = { chat: { completions: { create: async () => { calls++; return response; } } } };
   const originalFetch = globalThis.fetch;
@@ -69,6 +70,58 @@ async function withUsageFixture(run) {
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
+
+test('default generator uses the Images API and records its actual response shape', async () => {
+  await withUsageFixture(async ({ usageFile, rows, bytes, dir }) => {
+    const generator = await createGenerator({ apiKey: 'fixture-not-a-key', usageFile });
+    const provider = generator.provider;
+    const requests = [];
+    provider.client.fetch = async (url, init) => {
+      assertEqual(String(url), 'https://openrouter.ai/api/v1/images/generations');
+      requests.push(JSON.parse(init.body));
+      return Response.json({ data: [{ b64_json: bytes.toString('base64') }],
+        usage: { cost: 0.006405, prompt_tokens: 105, completion_tokens: 196, total_tokens: 301 } });
+    };
+    assert((await provider.generate('fixture')).equals(bytes));
+    const ref = path.join(dir, 'ref.png');
+    fs.writeFileSync(ref, bytes);
+    await provider.generate('edit', { referenceImages: [ref, ref] });
+    assertEqual(requests.length, 2);
+    assertEqual(requests[0].model, 'openai/gpt-image-2');
+    assertEqual(requests[0].prompt, 'fixture');
+    assertEqual(requests[0].aspect_ratio, '16:9');
+    assertEqual(requests[0].input_references, undefined);
+    assertEqual(requests[1].input_references.length, 2);
+    assertEqual(requests[1].input_references[0].image_url.url, 'data:image/png;base64,' + bytes.toString('base64'));
+    assertEqual(rows().length, 2);
+    assertEqual(rows()[0].cost, 0.006405);
+    assertEqual(rows()[0].model, 'openai/gpt-image-2');
+    assertEqual(rows()[0].request_id, null);
+    assertEqual(rows()[0].total_tokens, 301);
+  });
+});
+
+test('GPT Image 2 records an empty paid response without retrying or falling back', async () => {
+  await withUsageFixture(async ({ usageFile, rows }) => {
+    const provider = new OpenRouterProvider({ apiKey: 'fixture-not-a-key', usageFile });
+    assertEqual(provider.model, 'openai/gpt-image-2');
+    provider.client.images.generate = async () => ({ data: [], usage: { cost: 0.01 } });
+    let error;
+    try { await provider.generate('fixture'); } catch (caught) { error = caught; }
+    assert(error?.message.includes('No image found'));
+    assertEqual(rows().length, 1);
+    assertEqual(rows()[0].cost, 0.01);
+  });
+});
+
+test('CLI generation and batch commands default to GPT Image 2', async () => {
+  const { execFileSync } = await import('node:child_process');
+  for (const command of ['generate', 'batch']) {
+    const output = execFileSync(process.execPath, [path.join(__dirname, '../src/cli.js'), command, '--help'],
+      { encoding: 'utf8', timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] });
+    assert(output.includes('default: "gpt-image-2"'));
+  }
+});
 
 test('gemini-pro requests the production Gemini image model', async () => {
   await withUsageFixture(async ({ response }) => {
@@ -146,7 +199,7 @@ test('OpenRouter records absent or invalid cost as unknown, never zero', async (
 
 test('OpenRouter appends complete records for concurrent provider instances', async () => {
   await withUsageFixture(async ({ provider, usageFile, response, rows, bytes }) => {
-    const second = new OpenRouterProvider({ apiKey: 'fixture-not-a-key', usageFile });
+    const second = new OpenRouterProvider({ apiKey: 'fixture-not-a-key', usageFile, model: 'gemini-flash' });
     second.client = { chat: { completions: { create: async () => ({ ...response, id: 'second-id' }) } } };
     const results = await Promise.all(Array.from({ length: 12 }, (_, i) =>
       (i % 2 ? second : provider).generate('fixture')));
