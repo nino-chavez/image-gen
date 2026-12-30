@@ -3,6 +3,7 @@
  * Main orchestration class for AI image generation
  */
 
+import { DEFAULT_MODEL } from './providers/openrouter.js';
 import { getBestProvider, createProvider } from './providers/index.js';
 import { getStyleSystem } from './styles/index.js';
 import { buildPrompt, buildSimplePrompt } from './prompt-builder.js';
@@ -16,7 +17,7 @@ export class ImageGenerator {
   constructor(options = {}) {
     this.options = {
       provider: 'openrouter',
-      model: 'gemini-flash',
+      model: DEFAULT_MODEL,
       styleSystem: 'illustration',
       width: 1200,
       height: 675,
@@ -59,6 +60,11 @@ export class ImageGenerator {
     return this;
   }
 
+  referenceOptions(options) {
+    const source = options.referenceImages || options.referenceImage ? options : this.options;
+    return { referenceImages: source.referenceImages, referenceImage: source.referenceImage };
+  }
+
   /**
    * Generate an image from a content item
    * @param {object} content
@@ -69,7 +75,7 @@ export class ImageGenerator {
    * @param {string} [outputPath] - Path to save the image
    * @returns {Promise<object>}
    */
-  async generateFromContent(content, outputPath) {
+  async generateFromContent(content, outputPath, options = {}) {
     const { title, excerpt, category, id } = content;
 
     // Check progress
@@ -89,7 +95,7 @@ export class ImageGenerator {
 
     try {
       // Generate
-      const rawBuffer = await this.provider.generate(prompt);
+      const rawBuffer = await this.provider.generate(prompt, this.referenceOptions(options));
 
       // Optimize and save
       let result;
@@ -140,12 +146,7 @@ export class ImageGenerator {
       height: this.options.height,
     });
 
-    const generateOptions = {};
-    if (options.referenceImage || this.options.referenceImage) {
-      generateOptions.referenceImage = options.referenceImage || this.options.referenceImage;
-    }
-
-    const rawBuffer = await this.provider.generate(prompt, generateOptions);
+    const rawBuffer = await this.provider.generate(prompt, this.referenceOptions(options));
 
     if (outputPath) {
       return optimizeAndSave(rawBuffer, outputPath, {

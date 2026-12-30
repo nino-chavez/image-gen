@@ -9,7 +9,10 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { BaseImageProvider } from './base.js';
 
+export const DEFAULT_MODEL = 'gpt-image-2';
+
 const MODELS = {
+  'gpt-image-2': 'openai/gpt-image-2',
   'gemini-flash': 'google/gemini-2.5-flash-image',
   'gemini-pro': 'google/gemini-3-pro-image',
   'flux-schnell': 'black-forest-labs/flux-schnell',
@@ -24,7 +27,13 @@ export class OpenRouterProvider extends BaseImageProvider {
     super(config);
     this.name = 'openrouter';
     this.apiKey = config.apiKey || process.env.OPENROUTER_API_KEY;
-    this.model = MODELS[config.model] || config.model || MODELS['gemini-flash'];
+    this.model = MODELS[config.model] || config.model || MODELS[DEFAULT_MODEL];
+    // Only request supported ratios. Sharp still handles the exact output dimensions.
+    this.aspectRatio = ['1:1', '3:2', '2:3', '4:3', '3:4', '16:9', '9:16', '21:9',
+      '4:5', '5:4', '2:1', '1:2', '3:1', '1:3'].find(ratio => {
+      const [w, h] = ratio.split(':');
+      return config.width > 0 && config.height > 0 && config.width * h === config.height * w;
+    });
     this.referer = config.referer || 'https://github.com/nino-tools/image-gen';
     this.siteName = config.siteName || 'Image Generator';
     this.usageFile = config.usageFile ?? (process.env.IMAGE_GEN_USAGE_FILE || join(
@@ -142,22 +151,34 @@ export class OpenRouterProvider extends BaseImageProvider {
       throw new Error('OpenRouter API key not configured');
     }
 
-    // Build content array (supports text-only or text + one or more image references)
-    let content;
+    let images = [];
     const refs = options.referenceImages || (options.referenceImage ? [options.referenceImage] : []);
     if (refs.length) {
       const fs = await import('fs');
-      content = refs.map((ref) => {
+      images = refs.map((ref) => {
         const base64 = fs.readFileSync(ref).toString('base64');
         const ext = ref.split('.').pop().toLowerCase();
         const mimeType = ext === 'png' ? 'image/png' : ext === 'webp' ? 'image/webp' : 'image/jpeg';
         return { type: 'image_url', image_url: { url: `data:${mimeType};base64,${base64}` } };
       });
-      content.push({ type: 'text', text: prompt });
-    } else {
-      content = prompt;
     }
 
+    if (this.model === MODELS['gpt-image-2']) {
+      const response = await this.client.images.generate({
+        model: this.model,
+        prompt,
+        n: 1,
+        response_format: 'b64_json',
+        ...(this.aspectRatio && { aspect_ratio: this.aspectRatio }),
+        ...(images.length && { input_references: images }),
+      }, { maxRetries: 0 });
+      await this.recordUsage(response);
+      const encoded = response.data?.[0]?.b64_json;
+      if (!encoded) throw new Error('No image found in OpenRouter Images response');
+      return Buffer.from(encoded, 'base64');
+    }
+
+    const content = images.length ? [...images, { type: 'text', text: prompt }] : prompt;
     const response = await this.client.chat.completions.create({
       model: this.model,
       modalities: ['text', 'image'],
